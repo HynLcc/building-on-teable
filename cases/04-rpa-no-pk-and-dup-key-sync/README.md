@@ -1,28 +1,35 @@
-# Case 04：RPA 定时同步避坑——无主键表与重复唯一键的零回收站膨胀方案
+# Case 04: Zero-Trash-Bloat Sync for No-PK Tables & Duplicate Keys
 
-## 真实痛点（来自生产事故复盘）
+> **English** · [中文说明](#中文说明)
 
-许多外部 RPA 定时采集任务面临两个现实问题：
-1. **目标表没有唯一业务主键**（例如导出的巡检/预警/流水明细表，且允许合法重复行）；
-2. **或者指定了 `unique_fields`，但同一业务键下存在多条重复记录**。
+## The Real-World Problem
 
-最常见的“偷懒做法”是：每轮同步把整表（或整组重复键）先 `DELETE` 再全量 `POST`。  
-在 Teable 中，这会导致每一轮同步都向 `table_trash` 与 `record_trash` 写入海量删除快照，并持续放大数据库 WAL 归档日志，最终引发磁盘写满、接口变慢甚至内存告警。
+Many scheduled RPA / ETL tables either:
+1. **Have no unique business primary key** (and may legitimately contain duplicate rows), or
+2. **Allow duplicate values under `unique_fields`**.
 
-## 正确做法
+The naive shortcut — deleting the entire table (or deleting & recreating every duplicate-key group) on every schedule tick — writes massive snapshots into `table_trash` and `record_trash`, bloats PostgreSQL WAL archives, and destroys `recId` references and manual columns.
 
-### 场景 A：无主键表 → `_row_hash` 多重集差量同步
-- 对每行标准化后的内容计算确定性 MD5，并对相同内容行追加 `#1`、`#2` 序号（精准区分合法重复行）。
-- 无变化行 **0 新增、0 删除、0 回收站增量**；只对真正新增或消失的差异行执行 `Create → Delete`。
-- 目标表没有 `_row_hash` 列时自动降级为内存全列比对。
+## Best Practice
 
-### 场景 B：存在重复 `unique_fields` → 三步最小差异原地 `PATCH`
-1. **1 对 1 剔除完全一致行** → `unchanged`（0 请求）；
-2. **剩余行按最小字段差异配对** → 原地 `PATCH`（保留 `recId` 与人工列，**0 删除**）；
-3. **仅多出的行** → 执行 `POST` 或 `DELETE`。
+### Part A: No-PK Tables → Multiset `_row_hash` Diff-Sync
+- Compute a deterministic MD5 hash across normalized columns and append `#1`, `#2`, ... occurrence indices to accurately track legitimate duplicate rows.
+- Unchanged rows trigger **0 creates, 0 deletes, and 0 trash growth**; falls back to in-memory full-column hashing if `_row_hash` column is absent.
 
-## 一键离线对比运行
+### Part B: Duplicate `unique_fields` Groups → Minimal-Diff In-Place `PATCH`
+1. Eliminate 1-to-1 exact matches → `unchanged` (0 API calls).
+2. Pair remaining local & remote rows by minimum field diff → **in-place `PATCH`** (0 deletes, preserves `recId` & manual columns).
+3. Only genuine surplus rows go to `POST` or `DELETE`.
+
+## Run Offline Demo
 
 ```bash
 python3 cases/04-rpa-no-pk-and-dup-key-sync/run.py
 ```
+
+---
+
+## 中文说明
+
+- **真实痛点**：无主键表或存在重复 `unique_fields` 的定时同步任务，若每轮“全表删插”或“重复分组整组删插”，会持续打爆 `table_trash` / `record_trash` 与数据库 WAL 归档。
+- **最佳实践**：无主键表用 `_row_hash` 多重集（`#1/#2`）差量同步；重复唯一键分组先 1 对 1 剔除一致行，再做最小差异原地 `PATCH` 更新，仅增删多余行，实现几乎零回收站膨胀。

@@ -1,57 +1,59 @@
-# Teable 外部系统、应用与 RPA 接口最佳实践 SOP
+# Teable External API, App & RPA Integration SOP
 
-> 适用对象：接入 Teable（多维表格 / e报表2.0）的业务应用开发团队、AI 辅助建站团队、RPA/ETL 实施与运维团队。  
-> 配套可运行代码见本仓库 `lib/` 与 `cases/` 目录。
+**English** | [简体中文](SOP.zh-CN.md)
 
----
-
-## 一、读取与应用性能规范（杜绝“几十秒首屏”）
-
-当底层表只有几百到几万行、Teable 服务端单次响应仅 25~50ms 时，应用首屏仍要 10~120 秒，通常由以下 5 个客户端写法导致（完整对比见 `cases/01-app-fast-loading/`）：
-
-1. **只读当前屏幕要展示的数据**：在接口层传 `take`、`cursor`/`skip` 和 `filter` 完成分页与筛选，**严禁把整张业务表或历史归档表全部拉到应用内存后再筛选**。
-2. **宽表必传 `projection[]`，详情按需加载**：面对 50~120 列的宽表，首屏列表只拉可见列；原始明细、附件列表、设置面板、弹窗内容等到用户点击打开时再单独拉取。
-3. **共享数据只查一次并复用**：当前登录用户、角色权限、全局配置、状态/阶段字典在会话或首屏初始化时查一次并缓存，**不要每读一张业务表就重查一次鉴权表**。
-4. **独立读请求有限并发，不要人为硬 sleep**：把彼此无依赖的读请求并发执行，并发度控制在 **6 左右**即可；**不要**在客户端写单队列串行 + 固定 `sleep(100ms+)` 限速。真正遇到 HTTP `429` 时再按 `Retry-After` 退避重试。
-5. **保存后局部刷新**：`PATCH` / `POST` 修改某条记录后，直接用接口返回的记录更新本地状态或仅重读该单行，**不要整表、全看板重拉**。
+> Audience: Enterprise application developers, AI-assisted app builders, RPA/ETL teams, and operations engineers integrating with Teable.  
+> Runnable reference code lives in `lib/` and `cases/`.
 
 ---
 
-## 二、定时同步与写入规范（杜绝“回收站与磁盘爆炸”）
+## 1. Read & App Performance Rules (Avoid 10–120s Initial Loads)
 
-在 Teable 中，每次 `DELETE /api/table/{tableId}/record` 都会生成回收站快照（`table_trash` / `record_trash`）并放大数据库 WAL 归档日志，同时销毁原 `recId` 与人工维护的附加列。
+When underlying tables only have hundreds to tens of thousands of rows and Teable responds in 25–50 ms, a 10–120 second initial load almost always traces back to five client patterns (see `cases/01-app-fast-loading/`):
 
-### 按表结构选择同步策略
+1. **Read only what is on screen**: paginate (`take`, `cursor`/`skip`) and filter (`filter` / `viewId`) on the server. **Never** load an entire working table or archive table just to filter/slice it in app memory.
+2. **Pass `projection[]` on wide sheets and lazy-load details**: on 50–120+ column sheets, fetch only the columns visible on the list screen. Load original details, attachments, settings, and dialogs only when the user opens them.
+3. **Load shared data once and reuse it**: fetch signed-in user info, role permissions, settings, and stage/status definitions once and cache them — never re-query auth tables before every business table read.
+4. **Use bounded concurrency (~6) instead of artificial sleeps**: run independent reads concurrently with a small cap (~6). Do **not** wrap all requests in a single serial queue with fixed `sleep(100ms+)` delays; back off and retry only when you actually receive HTTP `429`.
+5. **Refresh only the changed row after saving**: merge the record returned by `PATCH`/`POST` (or re-read that single record) instead of reloading the entire sheet or dashboard.
 
-| 表类型 | 禁止做法 | 推荐做法 | 参考案例 |
+---
+
+## 2. Scheduled Sync & Write Rules (Avoid Trash & Disk Bloat)
+
+In Teable, every `DELETE /api/table/{tableId}/record` writes deletion snapshots into `table_trash` and `record_trash`, amplifies PostgreSQL WAL logs, and destroys original `recId` references and manually maintained columns.
+
+### Strategy Selection by Table Shape
+
+| Table Shape | Anti-Pattern | Recommended Strategy | Reference Case |
 | --- | --- | --- | --- |
-| 有唯一业务键（设备编码/工单号） | 全表清空再重插 | 唯一键差量同步（新增→原地 `PATCH`→删除） | `cases/03-diff-sync-by-unique-key/` |
-| 允许重复业务键 | 重复分组整组先删再插 | 一致行 1 对 1 剔除 + 最小差异原地 `PATCH` + 仅增删多余行 | `cases/04-rpa-no-pk-and-dup-key-sync/` |
-| 无业务主键（导出的流水/明细） | 全表清空再重插 | `_row_hash` 多重集（`#1/#2`）差量同步，无变化 0 写 0 删 | `cases/04-rpa-no-pk-and-dup-key-sync/` |
-| 单行汇总 / 看板状态卡 | 删旧行再插新行 | 永远只对已有行做原地 `PATCH` | `cases/05-single-row-summary-update/` |
+| Unique business key (device code, order ID) | Delete all + re-insert | Unique-key diff-sync (`Create → PATCH → Delete`) | `cases/03-diff-sync-by-unique-key/` |
+| Duplicate business keys allowed | Delete & rebuild the whole duplicate group | 1-to-1 exact-match elimination + minimal-diff in-place `PATCH` + surplus create/delete | `cases/04-rpa-no-pk-and-dup-key-sync/` |
+| No business primary key (exported snapshots) | Delete all + re-insert | Multiset `_row_hash` (`#1/#2`) diff-sync (0 writes/deletes when unchanged) | `cases/04-rpa-no-pk-and-dup-key-sync/` |
+| Single-row KPI / status summary card | Delete old row + insert new row | Always in-place `PATCH` on the existing row | `cases/05-single-row-summary-update/` |
 
 ---
 
-## 三、标准接口与硬性上限
+## 3. Standard Endpoints & Hard Limits
 
-| 操作 | 接口 | 推荐批次 / 上限 | 关键注意 |
+| Operation | Endpoint | Recommended Batch / Limit | Key Notes |
 | --- | --- | --- | --- |
-| 读字段元数据 | `GET /api/table/{tableId}/field` | 全表 | 过滤未知列与 `isComputed` 只读列；403 自动降级 |
-| 分页读记录 | `GET /api/table/{tableId}/record` | `take <= 1000`（UI 20~100，同步 200~500） | `projection[]` 只传确认存在的列名（否则 404）；深分页用 `nextCursor` |
-| 批量新增 | `POST /api/table/{tableId}/record` | 100~200 条/批 | **超时严禁自动重试**（防双倍重复写入） |
-| 批量更新 | `PATCH /api/table/{tableId}/record` | 100~200 条/批 | 原地更新，0 回收站增量 |
-| 单行更新 | `PATCH /api/table/{tableId}/record/{recordId}` | 1 条 | 看板状态卡 / 单行详情保存 |
-| 批量删除 | `DELETE /api/table/{tableId}/record?recordIds[]=...` | **100 条/批**（上限 200） | 参数在 URL 上，>200 易报 **HTTP 414** |
-| 上传附件 | `POST /api/table/{tableId}/record/{recordId}/{fieldId}/uploadAttachment` | 单文件 `multipart/form-data` | 先建行拿到 `recordId` 再上传追加 |
+| List fields | `GET /api/table/{tableId}/field` | Full schema | Filter unknown & `isComputed` cols before writing; degrade gracefully on `403` |
+| List records | `GET /api/table/{tableId}/record` | `take <= 1000` (UI: 20–100, Sync: 200–500) | Only pass verified field names in `projection[]` (unknown name returns `404`); prefer `nextCursor` |
+| Batch create | `POST /api/table/{tableId}/record` | 100–200 rows/batch | **Never auto-retry timeouts** (prevents duplicate inserts) |
+| Batch update | `PATCH /api/table/{tableId}/record` | 100–200 rows/batch | In-place update, 0 trash growth |
+| Single update | `PATCH /api/table/{tableId}/record/{recordId}` | 1 row | Single-row KPI cards / detail form saves |
+| Batch delete | `DELETE /api/table/{tableId}/record?recordIds[]=...` | **100 rows/batch** (hard max 200) | Query-string parameter; >200 risks **HTTP 414 URI Too Long** |
+| Upload attachment | `POST /api/table/{tableId}/record/{recordId}/{fieldId}/uploadAttachment` | Single file (`multipart/form-data`) | Create/locate `recordId` first, then append attachment |
 
 ---
 
-## 四、稳定性红线（上线前逐项核对）
+## 4. Production Sign-Off Checklist
 
-1. **执行顺序与失败阻断**：必须按 **`Create → Update → Delete`** 执行；新增或更新任一批次失败时，本轮**必须跳过 `Delete`**。
-2. **空数据源保护**：默认 `allow_empty_source_delete = False`，上游异常返回 0 行时跳过写删，严禁误清线上表。
-3. **连接复用与智能重试**：全程复用 `requests.Session()`；仅对 `429/500/502/503/504`、连接异常及 `GET`/`PATCH`/`DELETE` 超时退避重试；**不对 `4xx`（除 `429`）和 `POST` 超时重试**。
-4. **连续失败熔断**：写/删批处理连续 3 批失败即熔断停止；严禁分页循环重置游标或吞错死循环。
-5. **字段预检与脏值清洗**：同步前过滤不存在列与只读计算列；写入前统一将 `""`、纯空白、`NaN`、`Inf` 清洗为 `null`。
-6. **值归一化比对**：比对前统一处理日期 UTC ISO 与本地时间等价、空白符/换行符、数值字符串及 Link/User 对象 `title`，确保重复同步相同数据时达到 **0 写 0 删**。
-7. **合理调度周期**：定时同步建议 **30~60 分钟/次**（高频不低于 15 分钟且需加防重入锁），上线连跑多轮后核查 `unchanged` 占比与 `record_trash` 增长是否平稳。
+1. **Execution order & write-failure guard**: always run **`Create → Update → Delete`**; skip `Delete` completely if ANY `Create` or `Update` batch fails.
+2. **Empty-source protection**: default `allow_empty_source_delete = False` so upstream collection outages never wipe live tables.
+3. **Connection reuse & smart retry matrix**: reuse HTTP Keep-Alive connection pools across batches (regardless of language/runtime); retry only `429/500/502/503/504`, connection errors, and `GET`/`PATCH`/`DELETE` timeouts; **never retry `4xx` (except `429`) or `POST` timeouts**.
+4. **Circuit breaker**: stop after **3 consecutive batch failures**; never reset pagination counters inside a loop.
+5. **Preflight & sanitization**: strip unknown and `isComputed` columns before writing; convert `""`, whitespace-only strings, `NaN`, and `Inf` to `null`.
+6. **Comparison normalization**: align UTC ISO timestamps vs. local dates/datetimes, trim whitespace, normalize `\r\n -> \n`, numeric strings, and Link/User `title` values so repeated identical runs execute **0 creates / 0 updates / 0 deletes**.
+7. **Scheduling cadence**: target **30–60 min/run** (no faster than 15 min/run, with single-instance locking), and verify steady-state `unchanged` ratio and flat `record_trash` growth after deployment.

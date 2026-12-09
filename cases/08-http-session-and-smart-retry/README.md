@@ -1,23 +1,26 @@
-# Case 08：HTTP 会话复用与智能重试矩阵
+# Case 08: HTTP Connection Reuse & Smart Retry Matrix
 
-## 适用场景
+> **English** · [中文说明](#中文说明)
 
-弱网、跨网关代理或偶发 `429` / `503` 抖动下的自动化写入与同步。
+## Why Blind Retries Break Production (Any Language)
 
-## 为什么不能“所有失败都重试 3 次”？
+1. **Retrying `400`/`401`/`403`/`404` is pointless**: client/permission/schema errors will never succeed on retry.
+2. **Retrying a `POST` timeout duplicates data**: the server may have already inserted the batch before the response timed out; retrying `POST` creates 2x–3x duplicate records.
 
-1. **重试 `400`/`401`/`403`/`404` 毫无意义**：客户端参数或权限错误重试 100 次也不会成功，只会放大无效流量。
-2. **重试 `POST` 超时极其危险**：`POST /record` 发出后，服务端可能已经把这 200 条记录写入数据库，只是响应在半路超时；一旦客户端盲目重试 `POST`，同一批 200 条数据立刻翻倍变成 400 条脏数据。
+## Smart Retry Matrix
 
-## 正确重试矩阵
+- **Reuse HTTP connections / Keep-Alive pools** across batches (e.g., shared `http.Agent`/`fetch` in JS/TS, `requests.Session()` in Python, `http.Client` in Go).
+- **Retry with exponential backoff** (respecting `Retry-After`): `429`, `500`, `502`, `503`, `504`, connection errors, and **idempotent** (`GET`/`PATCH`/`DELETE`) timeouts.
+- **Never auto-retry**: `4xx` (except `429`) and **`POST` timeouts**.
 
-- **全程复用 `requests.Session()`**（复用 TCP/TLS 连接）。
-- **`429` / `500` / `502` / `503` / `504`**：指数退避重试（优先遵循响应头 `Retry-After`）。
-- **`GET` / `PATCH` / `DELETE` 超时**：幂等安全，可退避重试。
-- **`4xx`（除 `429`）与 `POST` 超时**：**绝不自动重试**，立即抛出错误由上层阻断删除并告警。
-
-## 运行方式
+## Run Offline Demo
 
 ```bash
 python3 cases/08-http-session-and-smart-retry/run.py
 ```
+
+---
+
+## 中文说明
+
+- **核心要点**：跨批次复用 HTTP 连接池；只对 `429/5xx`、建连异常和幂等请求（`GET`/`PATCH`/`DELETE`）超时退避重试；**严禁重试 `4xx`（除 `429`）与 `POST` 超时**（避免整批记录双倍重复写入）。

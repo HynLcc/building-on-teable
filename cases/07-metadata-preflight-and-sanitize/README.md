@@ -1,18 +1,26 @@
-# Case 07：字段元数据预检、403 自动降级与脏数据清洗
+# Case 07: Schema Preflight, `403` Fallback & Dirty-Data Sanitization
 
-## 适用场景
+> **English** · [中文说明](#中文说明)
 
-业务同学随时会在表里增删列、改列名，或者在 Excel/上游导出里夹带了只读公式列、`NaN`、空字符串 `""`。直接盲写极易触发 `404 Field not found` 或 `400` 类型报错。
+## The Problem
 
-## 正确做法
+Collaborators frequently rename/delete columns or add formula/rollup columns, while upstream exports (Excel, CSV, ERP) contain `""`, whitespace-only strings, or `NaN`. Writing blindly causes `404 Field not found` or `400` validation errors.
 
-1. **写入前先查 `GET /api/table/{tableId}/field`**：自动过滤目标表不存在的列和 `isComputed: true`（公式/查找/汇总/自动编号等）只读列，并将过滤掉的列名记入日志（`dropped_columns`）。
-2. **仅用确认存在的列组装 `projection[]`**：防止把未知列名塞进 `projection[]` 导致 `GET` 直接报 404。
-3. **无字段读权限（403）自动降级**：遇到 `403` 时不中断流程，自动降级为不传 `projection` 继续按原数据同步。
-4. **写入前清洗脏值**：统一将 `""`、纯空白字符串、`NaN`、`Inf` 转为 `None`（JSON `null`）。
+## Best Practice
 
-## 运行方式
+1. **Preflight `GET /api/table/{tableId}/field`** before syncing: strip columns that do not exist or have `isComputed: true`, and log dropped column names.
+2. **Build `projection[]` only from verified columns**: unknown names in `projection[]` trigger HTTP `404`.
+3. **Graceful `403` fallback**: if the token lacks field-read scope, skip `projection[]` and continue syncing rather than crashing.
+4. **Sanitize write payloads**: convert `""`, whitespace-only strings, `NaN`, and `Inf` to `null` before `POST`/`PATCH`.
+
+## Run Offline Demo
 
 ```bash
 python3 cases/07-metadata-preflight-and-sanitize/run.py
 ```
+
+---
+
+## 中文说明
+
+- **核心要点**：写入前预读 `GET /field` 过滤不存在列与 `isComputed` 只读计算列（403 无权限时自动降级），仅用确认存在的列拼装 `projection[]` 防 404，并把 `""`、纯空白、`NaN` 统一清洗为 `null`。

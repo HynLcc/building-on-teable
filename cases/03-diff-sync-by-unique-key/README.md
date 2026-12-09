@@ -1,20 +1,26 @@
-# Case 03：有唯一业务键的差量同步（`Create → Update → Delete`）
+# Case 03: Diff-Sync by Unique Business Key (`Create → Update → Delete`)
 
-## 适用场景
+> **English** · [中文说明](#中文说明)
 
-设备台账、订单明细、工单状态等**具备唯一业务键**（单列或联合多列，如 `设备编码`、`日期 + 工单号`）的定时同步。
+## When to Use
 
-## 核心要点
+Scheduled syncs for tables with a stable business primary key (single or composite, e.g., `DeviceCode`, `OrderNo + Date`).
 
-1. **原地 `PATCH` 更新**：变更行只改变化的字段，**不产生回收站快照**，且完整保留 `recId` 与业务人员手工填写的备注/审批列。
-2. **值归一化比对**：解决最常见的“数据明明没变却每轮全量重写”问题：
-   - 日期时区对齐：`2026-06-02`（UTC+8）与 Teable 返回的 `2026-06-01T16:00:00.000Z` 判为相等（包括日期列作为 `unique_fields` 时）；
-   - 空白符 / `\r\n` / 数值字符串（`"100.0"` == `"100"`）/ 关联与用户对象 `{id, title}` 归一化。
-3. **安全顺序与写失败阻断**：严格按 **`Create → Update → Delete`** 执行；只要 Create 或 Update 出现**任一批次失败**，立刻跳过 Delete，防数据丢失。
-4. **空数据源防误清**：默认 `allow_empty_source_delete=False`，上游抓取异常返回 0 条数据时跳过写删，绝不误清整表。
+## Key Practices
 
-## 运行方式
+1. **In-place `PATCH` updates**: only changed fields are written — **0 trash growth**, while preserving original `recId` links and manually maintained business columns.
+2. **Normalize before diffing**: align UTC ISO timestamps vs. local dates (e.g., `2026-06-01T16:00:00.000Z` == `2026-06-02` in UTC+8, including inside `unique_fields`), trim whitespace, normalize `\r\n`, numeric strings (`"42.0"` == `42`), and Link/User objects (`title`).
+3. **Safe execution order & failure guard**: always run **`Create → Update → Delete`**; if ANY `Create` or `Update` batch fails, **skip `Delete`** completely.
+4. **Empty-source protection**: default `allow_empty_source_delete = False` so upstream failures returning 0 rows never wipe the table.
+
+## Run Offline Demo
 
 ```bash
 python3 cases/03-diff-sync-by-unique-key/run.py
 ```
+
+---
+
+## 中文说明
+
+- **核心要点**：有唯一业务键的表采用差量同步，严格按 **新增 → 原地 `PATCH` 更新 → 删除** 顺序执行；写阶段任一批次失败即阻断删除；默认开启空源保护（`allow_empty_source_delete=False`）；比对前做好日期时区、空白符、数值与关联/用户对象归一化，保留 `recId` 与手工维护列。

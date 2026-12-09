@@ -1,5 +1,7 @@
 # AGENTS.md — Teable API & App Development Rules for AI Agents
 
+> Human guides: [README.md](README.md) (EN) · [README.zh-CN.md](README.zh-CN.md) (中文) · [SOP (EN)](docs/SOP.md) · [SOP (中文)](docs/SOP.zh-CN.md)
+
 Read this before generating any Teable REST API script, RPA sync task, or web app backed by Teable.
 
 ## A. Reading & App Performance (Avoid 10–120s Slow Loads)
@@ -24,7 +26,6 @@ Reference: `cases/03-diff-sync-by-unique-key/` through `cases/08-http-session-an
 7. **Always run `Create -> Update -> Delete` with a write-failure guard**: if ANY `POST` or `PATCH` batch fails, **skip `DELETE`** completely in that run.
 8. **Default `allow_empty_source_delete = False`**: when upstream returns 0 valid rows, log a warning and skip writes/deletes.
 9. **Batch limits & circuit breaker**: `POST`/`PATCH <= 200`, `DELETE = 100` (hard max 200 to prevent HTTP 414 URI Too Long). Stop after **3 consecutive batch failures**. Never reset loop counters inside a pagination loop.
-10. **Smart HTTP retry + Session reuse**: reuse `requests.Session()`. Retry only `429/500/502/503/504`, connection errors, and `GET`/`PATCH`/`DELETE` timeouts. **Never retry `4xx` (except `429`)** and **never retry `POST` timeouts** (prevents duplicate inserts).
+10. **Smart HTTP retry + connection reuse**: reuse HTTP Keep-Alive connection pools across calls (in JS/TS, Python, Go, etc.). Retry only `429/500/502/503/504`, connection errors, and `GET`/`PATCH`/`DELETE` timeouts. **Never retry `4xx` (except `429`)** and **never retry `POST` timeouts** (prevents duplicate inserts).
 11. **Preflight field metadata & sanitize writes**: call `GET /api/table/{tableId}/field` (graceful fallback on `403`), strip unknown and `isComputed` columns before writing, only pass verified columns in `projection[]` (unknown column in `projection` returns 404), and normalize `""` / whitespace / `NaN` / `Inf` to `None`.
 12. **Normalize before diffing**: align UTC ISO timestamps vs local date/datetime strings (including when a date column is in `unique_fields`), trim whitespace, normalize `\r\n -> \n`, numeric strings (`"100.0" == "100"`), and Link/User objects (`title`).
-13. **Python 3.7 compatibility for RPA**: avoid 3.8+ syntax (`:=`, `match/case`, `str | None`) and avoid `*args`/`**kwargs` on public RPA entrypoints.

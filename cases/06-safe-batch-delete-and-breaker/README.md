@@ -1,22 +1,26 @@
-# Case 06：安全分批删除与连续失败熔断
+# Case 06: Safe Batch Delete & Circuit Breaker
 
-## 适用场景
+> **English** · [中文说明](#中文说明)
 
-确实需要清理一批过期历史记录（如归档清理、手工核销）时，如何避免打挂接口。
+## Common Pitfalls (Any Language)
 
-## 常见踩坑
+1. **Passing >200 `recordIds[]` in one `DELETE` call**: Teable's batch delete passes IDs in the URL query string; large batches hit **HTTP 414 URI Too Long** and cause backend trash/memory spikes.
+2. **Broken pagination loops / swallowed errors**: resetting a loop counter or ignoring failures turns transient slowness into an infinite high-frequency delete storm.
 
-1. **单次 `DELETE` 拼入几百个 `recordIds[]`**：Teable 批量删除参数放在 URL Query String 上，超过 200 条极易触发 **HTTP 414 URI Too Long** 且造成服务端单次内存峰值。
-2. **循环上限失效 + 失败不中断**：在分页循环里误重置循环变量、或删除接口超时/报错时只打印日志不中断，会导致死循环高频狂刷删除接口。
+## Best Practice
 
-## 正确做法
+- Cap each `DELETE` request at **100 record IDs** (hard max 200).
+- Collect target IDs first and iterate over fixed slices (never mutate loop bounds mid-flight).
+- Trip a **circuit breaker** after **3 consecutive failed batches** to stop hammering a degraded backend.
 
-- 单批删除固定控制在 **100 条**（绝对不超过 200）；
-- 先一次性收集目标 IDs，按固定切片遍历（不在循环内改游标）；
-- 内置 **连续 3 批失败熔断**（Circuit Breaker），故障时立刻止损退出。
-
-## 运行方式
+## Run Offline Demo
 
 ```bash
 python3 cases/06-safe-batch-delete-and-breaker/run.py
 ```
+
+---
+
+## 中文说明
+
+- **核心要点**：批量删除参数在 URL Query 上，单批固定控制在 **100 条**（绝不超过 200 防 HTTP 414）；采用固定切片遍历、禁止循环内重置游标，并内置 **连续 3 批失败熔断** 及时止损。
