@@ -1,31 +1,19 @@
-# AGENTS.md — Teable API & App Development Rules for AI Agents
+# AGENTS.md — Progressive-Disclosure Rules for Teable Integrations
 
-> Human guides: [README.md](README.md) (EN) · [README.zh-CN.md](README.zh-CN.md) (中文) · [SOP (EN)](docs/SOP.md) · [SOP (中文)](docs/SOP.zh-CN.md)
+Language-agnostic rules for AI agents building apps, dashboards, sync pipelines, or automations on Teable's REST API. Read the guardrails below first, then open **only** the specific case file(s) matching your current task.
 
-Read this before generating any Teable REST API script, RPA sync task, or web app backed by Teable.
+## Always-On Guardrails
 
-## A. Reading & App Performance (Avoid 10–120s Slow Loads)
+- **Reads / Apps**: read only what is on screen (`take`, `filter`, `projection[]`); cache shared auth/config once; run independent reads with bounded concurrency (~6, no fixed `sleep()` queues); refresh only the changed row after saving.
+- **Sync / Writes**: never schedule delete-all + re-insert; use diff-sync (`Create → Update → Delete`) and skip `Delete` on any write failure; default `allow_empty_source_delete = false`; cap `DELETE` at `100` IDs/batch (max `200`) with a 3-batch circuit breaker.
+- **Retries & Schema**: reuse HTTP connection pools; never retry `4xx` (except `429`) or `POST` timeouts; preflight `GET /api/table/{tableId}/field` (graceful fallback on `403`) to strip unknown/computed columns and build safe `projection[]`; sanitize `""`/`NaN` to `null`.
 
-Reference: `cases/01-app-fast-loading/run.py`, `cases/02-read-pagination-and-projection/run.py`.
+## Open on Demand
 
-1. **Read only what is on screen**: paginate (`take <= 1000`, typically 20–100 for UI) and filter (`filter` / `viewId`) on the server. **Never** fetch an entire table (or archive table) into memory just to filter/paginate on the client.
-2. **Fetch only visible fields via `projection[]`**: on wide sheets (50–120+ columns), pass `projection[]` with only the columns rendered on screen. Load detail panels, attachments, dialogs, and settings **on demand** when opened.
-3. **Never serialize independent reads with artificial sleeps**: do NOT put all requests behind a single global queue with fixed `sleep(100ms+)` delays. Run independent reads concurrently with a **small concurrency cap (~6)**, and only back off and retry when you actually receive HTTP `429`.
-4. **Load shared metadata once and cache it**: fetch signed-in user, permissions, settings, and stage/status definitions once per session/request context — never re-query auth/config tables before every business table read.
-5. **Refresh only the changed row after a save**: after `PATCH`/`POST`, merge the returned record or re-read that single record instead of reloading every table/dashboard.
-
-## B. Writing & Scheduled Sync (Avoid Trash Bloat, Data Loss, and Duplicates)
-
-Reference: `cases/03-diff-sync-by-unique-key/` through `cases/08-http-session-and-smart-retry/`.
-
-6. **Never write scheduled "delete-all + re-insert" sync jobs**:
-   - Has unique business key → `sync_by_unique_key` (`cases/03-diff-sync-by-unique-key/`).
-   - Has duplicate business keys → 1-to-1 exact-match elimination + minimal-diff in-place `PATCH` + surplus create/delete (`cases/04-rpa-no-pk-and-dup-key-sync/`). Never delete-and-recreate the whole group.
-   - No primary key → `_row_hash` multiset diff-sync with `#1/#2` occurrence suffix (`cases/04-rpa-no-pk-and-dup-key-sync/`).
-   - Single-row summary/KPI card → always `PATCH` row 0 in place (`cases/05-single-row-summary-update/`).
-7. **Always run `Create -> Update -> Delete` with a write-failure guard**: if ANY `POST` or `PATCH` batch fails, **skip `DELETE`** completely in that run.
-8. **Default `allow_empty_source_delete = False`**: when upstream returns 0 valid rows, log a warning and skip writes/deletes.
-9. **Batch limits & circuit breaker**: `POST`/`PATCH <= 200`, `DELETE = 100` (hard max 200 to prevent HTTP 414 URI Too Long). Stop after **3 consecutive batch failures**. Never reset loop counters inside a pagination loop.
-10. **Smart HTTP retry + connection reuse**: reuse HTTP Keep-Alive connection pools across calls (in JS/TS, Python, Go, etc.). Retry only `429/500/502/503/504`, connection errors, and `GET`/`PATCH`/`DELETE` timeouts. **Never retry `4xx` (except `429`)** and **never retry `POST` timeouts** (prevents duplicate inserts).
-11. **Preflight field metadata & sanitize writes**: call `GET /api/table/{tableId}/field` (graceful fallback on `403`), strip unknown and `isComputed` columns before writing, only pass verified columns in `projection[]` (unknown column in `projection` returns 404), and normalize `""` / whitespace / `NaN` / `Inf` to `None`.
-12. **Normalize before diffing**: align UTC ISO timestamps vs local date/datetime strings (including when a date column is in `unique_fields`), trim whitespace, normalize `\r\n -> \n`, numeric strings (`"100.0" == "100"`), and Link/User objects (`title`).
+| Task You Are Working On | Read This Case |
+| --- | --- |
+| Building or speeding up a web app / ERP / dashboard on Teable | [`cases/01-slow-app-initial-load.md`](cases/01-slow-app-initial-load.md) |
+| Writing scheduled sync (unique key, duplicate keys, no PK, or single-row summary) | [`cases/02-trash-and-disk-bloat-on-sync.md`](cases/02-trash-and-disk-bloat-on-sync.md) |
+| Designing error handling, retries, circuit breakers, or delete safety | [`cases/03-sync-data-loss-and-duplicates.md`](cases/03-sync-data-loss-and-duplicates.md) |
+| Handling schema changes, formula columns, timezones, or dirty input data | [`cases/04-schema-drift-and-dirty-writes.md`](cases/04-schema-drift-and-dirty-writes.md) |
+| Deep pagination, batch size limits, views, Link fields, or attachment uploads | [`cases/05-large-table-query-and-writes.md`](cases/05-large-table-query-and-writes.md) |
