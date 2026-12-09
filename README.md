@@ -1,6 +1,6 @@
 # Building on Teable
 
-**English** | [简体中文](README.zh-CN.md) | [Live Handbook Site](https://app1rqkgcqbt0pxvojm.teable.app)
+**English** | [简体中文](README.zh-CN.md) | [Live Handbook Site](https://build.teable.app)
 
 Language-agnostic engineering patterns and real-world problem cases for building business apps, dashboards, integrations, and automations on **Teable** — written for both **developers** and **AI coding agents** (progressive disclosure: start here, open only the case you need).
 

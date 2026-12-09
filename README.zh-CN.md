@@ -1,6 +1,6 @@
 # Building on Teable（基于 Teable 的业务开发与实践手册）
 
-[English](README.md) | **简体中文** | [在线浏览站点](https://app1rqkgcqbt0pxvojm.teable.app)
+[English](README.md) | **简体中文** | [在线浏览站点](https://build.teable.app)
 
 面向 **业务开发者、RPA/集成工程师与 AI Coding Agent** 的跨语言 Teable 开发与集成最佳实践。  
 采用**渐进式披露**结构：先扫一眼核心认知与索引表，按遇到的场景只点开对应的 Case。
