@@ -1,6 +1,6 @@
-# AGENTS.md — Progressive-Disclosure Rules for Teable Integrations
+# AGENTS.md — Building on Teable (Progressive-Disclosure Rules)
 
-Language-agnostic rules for AI agents building apps, dashboards, sync pipelines, or automations on Teable's REST API. Read the guardrails below first, then open **only** the specific case file(s) matching your current task.
+Language-agnostic rules for AI agents building business apps, dashboards, sync pipelines, or automations on Teable. Read the guardrails below first, then open **only** the specific case file(s) matching your current task.
 
 ## Always-On Guardrails
 

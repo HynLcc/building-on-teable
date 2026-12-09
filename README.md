@@ -1,8 +1,8 @@
-# Teable API Cookbook
+# Building on Teable
 
-**English** | [简体中文](README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md) | [Live Handbook Site](https://app1rqkgcqbt0pxvojm.teable.app)
 
-Language-agnostic patterns and real-world problem cases for building apps, integrations, and automations on **Teable** — written for both **engineers** and **AI coding agents** (progressive disclosure: start here, open only the case you need).
+Language-agnostic engineering patterns and real-world problem cases for building business apps, dashboards, integrations, and automations on **Teable** — written for both **developers** and **AI coding agents** (progressive disclosure: start here, open only the case you need).
 
 ## Four Core Truths
 

@@ -1,8 +1,8 @@
-# Teable API Cookbook（接口实战与问题抽象手册）
+# Building on Teable（基于 Teable 的业务开发与实践手册）
 
-[English](README.md) | **简体中文**
+[English](README.md) | **简体中文** | [在线浏览站点](https://app1rqkgcqbt0pxvojm.teable.app)
 
-面向 **业务开发者、RPA 实施团队与 AI Coding Agent** 的跨语言 Teable 接入最佳实践。  
+面向 **业务开发者、RPA/集成工程师与 AI Coding Agent** 的跨语言 Teable 开发与集成最佳实践。  
 采用**渐进式披露**结构：先扫一眼核心认知与索引表，按遇到的场景只点开对应的 Case。
 
 ## 四条底层认知（与编程语言无关）
