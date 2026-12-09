@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Live Handbook Site](https://build.teable.app)
 
-Language-agnostic engineering patterns and real-world problem cases for building business apps, dashboards, integrations, and automations on **Teable** — written for both **developers** and **AI coding agents** (progressive disclosure: start here, open only the case you need).
+Every case in this handbook is distilled from real production incidents and live Teable deployments, anonymized into language-agnostic patterns for engineers and AI coding agents (progressive disclosure: start here, open only the case you need).
 
 ## Four Core Truths
 
